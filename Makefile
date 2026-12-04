@@ -27,6 +27,10 @@ build-cli:
 release:
 	${PWD}/scripts/release.sh
 
+.PHONY: deb
+deb: build
+	version=$(version) ${PWD}/scripts/deb.sh
+
 .PHONY: check
 check:
 	cargo check -r --all
