@@ -245,24 +245,42 @@ jobs:
           if-no-files-found: error
           path: kcl-language-server-${{ github.ref_name }}-${{ matrix.target }}.*
 
+  deb:
+    name: Build .deb packages (Debian 12)
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential curl ca-certificates pkg-config \
+            libssl-dev protobuf-compiler make git
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain nightly
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      # Version follows the tag (e.g. v0.13.3-omg1 -> 0.13.3-omg1) so the
+      # packages always match the release they are attached to.
+      - name: Build .deb packages
+        run: make deb version="${GITHUB_REF_NAME#v}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kcl-deb-amd64
+          if-no-files-found: error
+          path: _build/deb/*.deb
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, deb]
     runs-on: ubuntu-latest
     steps:
-      # update-taps rewrites the tap and bucket to point at the assets this job
-      # publishes. Without the token that would leave every published kcl-lsp
-      # install path pointing at a release nobody can update, so fail here first.
-      - name: Check that the deploy token is available
-        shell: bash
-        env:
-          DEPLOY_ACCESS_TOKEN: ${{ secrets.DEPLOY_ACCESS_TOKEN }}
-        run: |
-          if [ -z "${DEPLOY_ACCESS_TOKEN}" ]; then
-            echo "::error::DEPLOY_ACCESS_TOKEN is not available to this workflow"
-            exit 1
-          fi
-
       - name: Download all build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -283,74 +301,3 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  update-taps:
-    name: Update Homebrew tap and Scoop bucket
-    needs: release
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out code
-        uses: actions/checkout@v3
-
-      # GoReleaser only manages the kcl CLI in these repos, so kcl-lsp is bumped
-      # here. The checksums come from the artifacts published by the release job.
-      - name: Download kcl-language-server artifacts
-        uses: actions/download-artifact@v4
-        with:
-          # `name` is an exact match, so the wildcard has to go in `pattern`.
-          # Each artifact lands in its own subdirectory, which the render step
-          # searches recursively.
-          pattern: kcl-language-server-*
-          path: artifacts
-
-      - name: Render kcl-lsp formula and Scoop manifest
-        shell: bash
-        run: |
-          python3 .github/scripts/update_lsp_taps.py \
-            --tag "${{ github.ref_name }}" \
-            --assets-dir artifacts \
-            --out-dir tap-files
-
-      - name: Check out homebrew-tap
-        uses: actions/checkout@v3
-        with:
-          repository: kcl-lang/homebrew-tap
-          ref: main
-          path: homebrew-tap
-          # GITHUB_TOKEN is scoped to this repo, so the org deploy token is used
-          # to push to the tap and the bucket. Needs write access to both.
-          token: ${{ secrets.DEPLOY_ACCESS_TOKEN }}
-
-      - name: Check out scoop-bucket
-        uses: actions/checkout@v3
-        with:
-          repository: kcl-lang/scoop-bucket
-          ref: main
-          path: scoop-bucket
-          token: ${{ secrets.DEPLOY_ACCESS_TOKEN }}
-
-      - name: Commit kcl-lsp formula and Scoop manifest
-        shell: bash
-        run: |
-          TAG="${{ github.ref_name }}"
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          cp tap-files/HomebrewFormula/*.rb homebrew-tap/HomebrewFormula/
-          cp tap-files/Scoops/kcl-lsp.json scoop-bucket/Scoops/
-
-          # GoReleaser also pushes to these repos, so rebase before pushing in
-          # case it landed a commit first.
-          commit_and_push() {
-            local dir="$1" message="$2"
-            git -C "$dir" add -A
-            if git -C "$dir" diff --cached --quiet; then
-              echo "$dir already up to date, nothing to commit"
-              return
-            fi
-            git -C "$dir" commit -m "$message"
-            git -C "$dir" pull --rebase origin main
-            git -C "$dir" push origin main
-          }
-
-          commit_and_push homebrew-tap "chore(kcl-lsp): update formula to ${TAG}"
-          commit_and_push scoop-bucket "chore(kcl-lsp): update manifest to ${TAG}"

@@ -1,7 +1,7 @@
 name: Backport merged pull request
 on:
-  pull_request_target:
-    types: [closed]
+  workflow_dispatch:
+
 permissions:
   contents: write # so it can comment
   pull-requests: write # so it can create pull requests

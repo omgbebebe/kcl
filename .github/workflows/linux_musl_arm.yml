@@ -1,11 +1,7 @@
 name: Build and Test on Linux MUSL AARCH64
 on:
-  pull_request:
-    branches:
-     - main
-  push:
-    branches:
-     - main
+  workflow_dispatch:
+
 jobs:
   build-and-test:
     # Ref: https://github.com/actions/runner-images/tree/main/images/linux

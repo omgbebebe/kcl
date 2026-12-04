@@ -1,10 +1,6 @@
 name: Build and Test on Linux ARCH64
 on:
-  push:
-    branches:
-     - main
-  schedule:
-    - cron: '0 0 * * *'
+  workflow_dispatch:
 
 jobs:
   build-and-test:

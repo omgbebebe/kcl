@@ -1,11 +1,6 @@
 name: build-and-test-compiler-base
 on:
-  push:
-    paths:
-      - 'compiler_base/**'
-  pull_request:
-    paths:
-      - 'compiler_base/**'
+  workflow_dispatch:
 
 jobs:
   check-fmt:
